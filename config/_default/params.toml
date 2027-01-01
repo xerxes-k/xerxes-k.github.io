@@ -1,0 +1,17 @@
+mainSections = ["post"]
+
+[footer]
+    since = 2027
+
+[article]
+    toc         = false
+    readingTime = true
+    math        = false   # for formulas, put "math: true" at the top of a post
+
+# Empty = no right column
+[widgets]
+    homepage = []
+    page     = []
+
+[comments]
+    enabled = false

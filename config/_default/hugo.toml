@@ -1,0 +1,16 @@
+baseURL                = "https://xerxes-k.github.io/"
+title                  = "xerxes-k"
+theme                  = "stack"
+defaultContentLanguage = "en"
+enableRobotsTXT        = true
+# A post dated today must show even where it is still yesterday (GitHub uses UTC)
+buildFuture            = true
+
+[pagination]
+    pagerSize = 10
+
+[permalinks]
+    page = "/:slugorcontentbasename/"
+
+[build]
+    noJSConfigInAssets = true

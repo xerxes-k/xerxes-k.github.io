@@ -1,0 +1,18 @@
+[en]
+    label  = "English"
+    locale = "en-US"
+    title  = "xerxes-k"
+    weight = 1
+
+    [en.params.sidebar]
+        subtitle = "Finance and programming, in plain words"
+
+[ko]
+    label          = "한국어"
+    locale         = "ko-KR"
+    title          = "xerxes-k"
+    weight         = 2
+    hasCJKLanguage = true
+
+    [ko.params.sidebar]
+        subtitle = "쉬운 말로 쓰는 금융과 프로그래밍"

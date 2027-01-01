@@ -1,0 +1,35 @@
+[[main]]
+    name    = "홈"
+    pageRef = "/"
+    weight  = 1
+    [main.params]
+        icon = "home"
+[[main]]
+    name    = "금융"
+    pageRef = "/categories/finance"
+    weight  = 2
+    [main.params]
+        icon = "finance"
+[[main]]
+    name    = "프로그래밍"
+    pageRef = "/categories/programming"
+    weight  = 3
+    [main.params]
+        icon = "programming"
+[[main]]
+    name    = "소개"
+    pageRef = "/page/about"
+    weight  = 4
+    [main.params]
+        icon = "user"
+[[main]]
+    name    = "검색"
+    pageRef = "/page/search"
+    weight  = 5
+    [main.params]
+        icon = "search"
+[[social]]
+    name = "GitHub"
+    url  = "https://github.com/xerxes-k"
+    [social.params]
+        icon = "brand-github"

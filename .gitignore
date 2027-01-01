@@ -1,0 +1,10 @@
+public/
+resources/
+.hugo_build.lock
+.private-words
+blog-kickoff-prompt.md
+__pycache__/
+assets/_gen/
+.~lock.*#
+*~
+*.swp

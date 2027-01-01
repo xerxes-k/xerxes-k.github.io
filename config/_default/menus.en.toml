@@ -1,0 +1,35 @@
+[[main]]
+    name    = "Home"
+    pageRef = "/"
+    weight  = 1
+    [main.params]
+        icon = "home"
+[[main]]
+    name    = "Finance"
+    pageRef = "/categories/finance"
+    weight  = 2
+    [main.params]
+        icon = "finance"
+[[main]]
+    name    = "Programming"
+    pageRef = "/categories/programming"
+    weight  = 3
+    [main.params]
+        icon = "programming"
+[[main]]
+    name    = "About"
+    pageRef = "/page/about"
+    weight  = 4
+    [main.params]
+        icon = "user"
+[[main]]
+    name    = "Search"
+    pageRef = "/page/search"
+    weight  = 5
+    [main.params]
+        icon = "search"
+[[social]]
+    name = "GitHub"
+    url  = "https://github.com/xerxes-k"
+    [social.params]
+        icon = "brand-github"

@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Check the blog for private details, show what will go up, then upload.
+
+    ./publish          check, show, ask, upload
+    ./publish --check  only check; changes nothing
+
+New drafts (draft: true) are left on this computer, because the repo is public.
+Put your own words to watch for in .private-words, one per line. That file is never uploaded.
+"""
+import getpass, re, shutil, socket, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+THEME = "themes/stack/"
+IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".tif", ".tiff"}
+RULES = {
+    "email address": r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}",
+    "home folder path": r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)[\w.-]+",
+    "phone number": r"(?<![\d.-])(?:\+82[- ]?|0)1[016789][- ]?\d{3,4}[- ]?\d{4}(?!\d)",
+    "Korean ID number": r"(?<!\d)\d{6}-[1-8]\d{6}(?!\d)",
+    "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY",
+    "access key": r"gh[pousr]_\w{30,}|github_pat_\w{30,}|sk-[\w-]{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|xox[abprs]-[\w-]{10,}",
+    "password or secret": r"(?i)\b(?:password|passwd|secret|api[_-]?key|token)\b\s*[:=]\s*[\"']?[^\s\"'$]{8,}",
+    "local network address": r"\b(?:192\.168|10\.\d{1,3})\.\d{1,3}\.\d{1,3}\b",
+}
+SAFE_EMAIL = re.compile(r"@users\.noreply\.github\.com$|@example\.(?:com|org)$|^git@github\.com$|^noreply@anthropic\.com$")
+
+
+def git(*args, check=True):
+    r = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=ROOT, capture_output=True)
+    if check and r.returncode:
+        sys.exit(f"git {args[0]} failed:\n{r.stderr.decode(errors='replace')}")
+    return r.stdout.decode(errors="replace") if r.returncode == 0 else ""
+
+
+def names(*args):
+    return [n for n in git(*args, "-z").split("\0") if n]
+
+
+def rules():
+    out = {k: re.compile(v) for k, v in RULES.items()}
+    words = [w for w in (getpass.getuser(), socket.gethostname()) if len(w) > 3 and w != "localhost"]
+    own = ROOT / ".private-words"
+    if own.exists():
+        words += [w.strip() for w in own.read_text(encoding="utf-8-sig").splitlines() if w.strip() and not w.startswith("#")]
+    if words:
+        out["your private word"] = re.compile("|".join(map(re.escape, words)), re.I)
+    return out
+
+
+def scan(label, text, checks):
+    found = []
+    own = checks.get("your private word")
+    if own:
+        label = own.sub("(hidden)", label)
+    for n, line in enumerate(text.splitlines(), 1):
+        private = own and own.search(line)
+        for kind, rx in checks.items():
+            for m in rx.finditer(line):
+                if kind == "email address" and SAFE_EMAIL.search(m.group()):
+                    continue
+                # never print a private word, so it can't end up in a log or an AI chat
+                shown = "(hidden)" if private else m.group()[:60]
+                found.append(f"{label}:{n}  {kind}: {shown}")
+    return found
+
+
+def is_draft(path):
+    parts = re.split(r"^---\s*$", path.read_text(encoding="utf-8-sig", errors="replace"), maxsplit=2, flags=re.M)
+    return len(parts) == 3 and bool(re.search(r"^draft:\s*true\b", parts[1], re.M | re.I))
+
+
+def split_drafts(new):
+    """New drafts stay here, and so do the pictures beside a post that is only drafts."""
+    held = {f for f in new if f.startswith("content/") and f.endswith(".md") and is_draft(ROOT / f)}
+    for f in set(new) - held:
+        folder = (ROOT / f).parent
+        posts = [p for p in folder.glob("index*.md")]
+        while not posts and folder != ROOT and ROOT in folder.parents:
+            folder = folder.parent
+            posts = [p for p in folder.glob("index*.md")]
+        if f.startswith("content/") and not f.endswith(".md") and posts and all(is_draft(p) for p in posts):
+            held.add(f)
+    return held
+
+
+def main():
+    only_check = "--check" in sys.argv[1:]
+    if not (ROOT / ".git").exists():
+        sys.exit("This folder is not connected to GitHub yet.")
+    if git("diff", "--cached", "--name-only").strip():
+        sys.exit("Some changes are already staged in git. Commit or unstage them first (git reset).")
+
+    new = names("ls-files", "--others", "--exclude-standard")
+    held = split_drafts(new)
+    changed = names("diff", "--name-only")
+    upload = sorted((set(new) - held) | set(changed))
+    has_upstream = bool(git("rev-parse", "--verify", "origin/main", check=False))
+    waiting = git("log", "--format=%h %s", *(["origin/main..HEAD"] if has_upstream else ["HEAD"]), check=False).strip()
+
+    checks, found = rules(), []
+    tracked = set(names("ls-files"))
+    for f in sorted((tracked | set(new)) - held):
+        path = ROOT / f
+        if f.startswith(THEME) or not path.is_file():
+            continue
+        found += scan("file name " + f, f, checks)
+        data = path.read_bytes()
+        if path.suffix.lower() in IMAGES:
+            if b"Exif\0\0" in data or b"eXIf" in data or b"EXIF" in data:
+                found.append(f"{f}  photo details (may include the place it was taken)")
+        elif b"\0" not in data:
+            found += scan(f, data.decode(errors="replace"), checks)
+    if waiting:  # text removed later is still in the history that goes up
+        span = ["origin/main..HEAD"] if has_upstream else ["HEAD"]
+        log = git("log", "-p", "--format=%an %ae %cn %ce%n%B", *span, "--", ".", f":!{THEME}")
+        found += scan("unpublished history", log, checks)
+    email = git("config", "user.email", check=False).strip()
+    if not email.endswith("@users.noreply.github.com"):
+        found.append("git email is not GitHub's private address")
+
+    if held:
+        print("Drafts staying on this computer:")
+        print(*(f"  {f}" for f in sorted(held)), sep="\n")
+    if found:
+        print("\nSTOPPED. Possible private details:")
+        print(*(f"  {x}" for x in dict.fromkeys(found)), sep="\n")
+        sys.exit("\nNothing was uploaded.")
+    print("No private details found (this catches common patterns, not everything).")
+
+    hugo = shutil.which("hugo") or str(Path.home() / ".local/bin/hugo")
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run([hugo, "-d", tmp], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"The site does not build:\n{r.stdout[-1500:]}{r.stderr[-1500:]}\nNothing was uploaded.")
+    print("The site builds.")
+
+    if not upload and not waiting:
+        print("Nothing new to publish.")
+        return
+    print("\nWill go up:")
+    shown = [f for f in upload if not f.startswith(THEME)]
+    print(*(f"  {'delete ' if not (ROOT / f).exists() else ''}{f}" for f in shown), sep="\n")
+    if len(shown) < len(upload):
+        print(f"  the Stack theme ({len(upload) - len(shown)} files)")
+    if waiting:
+        print("  earlier commits not uploaded yet:\n    " + waiting.replace("\n", "\n    "))
+    if only_check:
+        return
+    if not git("remote", "get-url", "origin", check=False):
+        sys.exit("\nNo GitHub repo is connected yet. Nothing was uploaded.")
+    if input("\nPublish this? Type yes: ").strip().lower() != "yes":
+        sys.exit("Nothing was uploaded.")
+
+    if upload:
+        git("add", "-A", "--", *upload)
+        posts = sorted({Path(f).parent.name for f in upload if f.startswith("content/post/")} - {"post"})
+        git("commit", "-m", "Publish " + ", ".join(posts) if posts else "Update blog")
+    git("push", "origin", "HEAD:main")
+    print("Uploaded. GitHub usually needs a minute or two to update the site.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nStopped. Nothing was uploaded.")
